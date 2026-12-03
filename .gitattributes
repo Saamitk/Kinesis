@@ -1,2 +1,4 @@
-*.c   diff=cpp
-*.h   diff=cpp
+* text=auto
+*.patch -text
+AnyKernel3/tools/* binary
+KernelSU/kernel/preinit/runner/nolibc/** -text

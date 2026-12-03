@@ -1,0 +1,195 @@
+name: Kernel Build
+
+on:
+  push:
+    branches:
+      - '**'
+    tags:
+      - 'Kinesis*'
+  workflow_dispatch:
+    inputs:
+      clang_version:
+        description: 'AOSP clang revision'
+        type: string
+        default: 'r596125'
+      release:
+        description: 'Publish a GitHub release with the built AnyKernel3 zip'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  DEFCONFIG: vendor/xiaomi/miatoll_defconfig
+  LLVM_VER: r596125
+  ARCH: arm64
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Kinesis miatoll (4.14 / BakaSU / SuSFS / NoMount)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # BakaSU's Kbuild derives the version code from the git history of the
+      # driver directory, so give the vendored copy a throwaway checkout.
+      - name: Prepare BakaSU git metadata
+        run: bash tools/prepare-kernelsu-git.sh
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+                      /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+                      /usr/local/lib/node_modules
+          sudo apt-get clean
+          df -h /
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison flex libssl-dev libelf-dev zip unzip curl ca-certificates \
+            cpio rsync
+          # AOSP clang still links against libtinfo.so.5 on some images
+          sudo apt-get install -y --no-install-recommends libtinfo5 || true
+          sudo ln -sf "$(ls /lib/x86_64-linux-gnu/libtinfo.so.6 \
+                        /usr/lib/x86_64-linux-gnu/libtinfo.so.6 2>/dev/null | head -1)" \
+                      /usr/lib/x86_64-linux-gnu/libtinfo.so.5 || true
+
+      - name: Fetch AOSP clang ${{ inputs.clang_version || env.LLVM_VER }}
+        env:
+          LLVM_VER: ${{ inputs.clang_version || env.LLVM_VER }}
+        run: |
+          set -euo pipefail
+          LLVM_DIR="toolchains/clang-${LLVM_VER}"
+          if [ -x "$LLVM_DIR/bin/clang" ]; then
+            "$LLVM_DIR/bin/clang" --version | head -2
+            exit 0
+          fi
+          mkdir -p "$LLVM_DIR"
+          URL_AOSP="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/master/clang-${LLVM_VER}.tar.gz"
+          URL_MIRROR="https://github.com/jaymvictorino/clang-${LLVM_VER}-mirror/releases/download/v0.0.1/linux-x86-refs-heads-mirror-goog-main-llvm-toolchain-source-clang-${LLVM_VER}.tar.gz"
+          for url in "$URL_AOSP" "$URL_MIRROR"; do
+            echo "==> trying $url"
+            if curl -fL --retry 3 --retry-delay 5 --connect-timeout 30 -o clang.tar.gz "$url"; then
+              tar -xzf clang.tar.gz -C "$LLVM_DIR" && rm -f clang.tar.gz && break
+            fi
+            rm -f clang.tar.gz
+          done
+          test -x "$LLVM_DIR/bin/clang" || { echo "!! could not fetch clang ${LLVM_VER}"; exit 1; }
+          "$LLVM_DIR/bin/clang" --version | head -3
+
+      - name: Static checks (root stack, SUSFS hooks, Chrome fix)
+        run: bash tools/check-integration.sh
+
+      - name: Quick compile (root stack + cgroup freezer + Chrome fix)
+        env:
+          QUICK: all
+          LLVM_VER: ${{ inputs.clang_version || env.LLVM_VER }}
+        run: ./build.sh --quick all 2>&1 | tee check.log
+
+      - name: Build kernel and package AnyKernel3
+        env:
+          KEEP_GOING: '1'
+          LLVM_VER: ${{ inputs.clang_version || env.LLVM_VER }}
+        run: ./build.sh 2>&1 | tee build.log
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            check.log
+            build.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # Diagnostics: the runner cannot hand us raw step logs in this
+      # environment, so on failure mirror the tail of the logs into the branch.
+      # "[skip ci]" keeps this from looping.
+      - name: Publish failure logs
+        if: failure() && startsWith(github.ref, 'refs/heads/')
+        run: |
+          set -e
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p ci-logs
+          {
+            echo "# CI failure logs"
+            echo
+            echo "## error context"
+            echo '```'
+            grep -n -B3 -A12 -E "error:|Error 1|fatal error|No rule to make target|undefined reference|You should integrate" \
+                 build.log check.log 2>/dev/null | head -400 || true
+            echo '```'
+            for f in check.log build.log; do
+              [ -s "$f" ] || continue
+              echo "## $f"
+              echo '```'
+              tail -c 200000 "$f"
+              echo '```'
+            done
+          } > ci-logs/latest.md
+          git add -f ci-logs/latest.md
+          git commit -m "ci: failure logs [skip ci]" || true
+          git push origin "HEAD:${GITHUB_REF_NAME}" || true
+
+      - name: Checksums
+        run: |
+          set -e
+          ls -lh Kinesis-*.zip
+          sha256sum Kinesis-*.zip | tee Kinesis-*.zip.sha256sum
+
+      - name: Upload AnyKernel3 zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kinesis-miatoll-BakaSU
+          path: |
+            Kinesis-*.zip
+            Kinesis-*.zip.sha256sum
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish release
+        if: |
+          startsWith(github.ref, 'refs/tags/Kinesis') ||
+          (github.event_name == 'workflow_dispatch' && inputs.release) ||
+          (github.event_name == 'push' && contains(github.event.head_commit.message, '[release]'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          DATE=$(date -u +%Y%m%d)
+          if [[ "${GITHUB_REF}" == refs/tags/Kinesis* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="Kinesis-${DATE}-${GITHUB_RUN_NUMBER}"
+          fi
+          ZIP=$(ls Kinesis-*.zip | head -1)
+          SHA=$(ls Kinesis-*.zip.sha256sum | head -1)
+          gh release create "$TAG" "$ZIP" "$SHA" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Kinesis ${TAG#Kinesis-}" \
+            --notes-file -.github/release-notes.md 2>/dev/null || \
+          gh release create "$TAG" "$ZIP" "$SHA" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Kinesis ${TAG#Kinesis-}" \
+            --notes "Kinesis kernel for the Xiaomi sm6250 family (miatoll: curtana / curtana_in / excalibur / joyeuse / gram).
+
+          Built from ${GITHUB_REPOSITORY}@${GITHUB_SHA} with AOSP clang ${LLVM_VER} (LLVM_IAS=1, ld.lld).
+
+          **Stack:** BakaSU (Baka-SU/BakaSU, non-GKI) - SuSFS v2.4.0 - NoMount v2.3 (VFS, no mounts)
+
+          Flash with a custom recovery or any AnyKernel3-aware flasher."

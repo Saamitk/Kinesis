@@ -129,3 +129,14 @@ kernel/configs/android-*.cfg
 #Ignoring Android.bp link file
 #
 Android.bp
+
+#
+# Kinesis build output
+#
+/out
+/toolchains
+/Kinesis-*.zip
+/Kinesis-*.zip.sha256sum
+/*.log
+/ci-logs
+/KernelSU/.git

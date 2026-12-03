@@ -734,3 +734,40 @@ CONFIG_OPLUS_MM_HACKS=y
 CONFIG_MODULE_FORCE_LOAD=y
 CONFIG_CRYPTO_LZ4KD=y
 CONFIG_RC_CORE=y
+
+# ---------------------------------------------------------------------------
+# KernelSU / BakaSU (Baka-SU/BakaSU) + SuSFS v2.4.0 + NoMount
+# ---------------------------------------------------------------------------
+# Non-GKI 4.14 tree: the tracepoint hook is GKI2-only, so BakaSU runs the
+# SuSFS inline hook. BakaSU rejects the build at compile time if any of these
+# hooks is missing (KernelSU/kernel/tools/inline_hook_check.mk).
+CONFIG_KSU=y
+CONFIG_KSU_SUSFS=y
+CONFIG_KSU_FULL_NAME_FORMAT="BakaSU-%TAG_NAME%-%COMMIT_SHA%"
+CONFIG_KSU_MULTI_MANAGER_SUPPORT=y
+CONFIG_KSU_FEATURE_SULOG=y
+# CONFIG_KSU_FEATURE_ADBROOT is not set
+
+CONFIG_KSU_SUSFS_SUS_PATH=y
+CONFIG_KSU_SUSFS_SUS_MOUNT=y
+CONFIG_KSU_SUSFS_SUS_KSTAT=y
+CONFIG_KSU_SUSFS_SPOOF_UNAME=y
+CONFIG_KSU_SUSFS_ENABLE_LOG=y
+CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y
+CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
+CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
+CONFIG_KSU_SUSFS_SUS_MAP=y
+CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y
+
+# NoMount (maxsteeel/nomount) - VFS-level systemless injection, no mounts
+CONFIG_NOMOUNT=y
+CONFIG_KEYS=y
+
+# BakaSU resolves symbols at runtime on non-GKI; needs full kallsyms.
+# KALLSYMS_ALL requires DEBUG_KERNEL.
+CONFIG_DEBUG_KERNEL=y
+CONFIG_KALLSYMS=y
+CONFIG_KALLSYMS_ALL=y
+
+# SuSFS' zygote isolation / app-zygote unhide paths
+CONFIG_THREAD_INFO_IN_TASK=y

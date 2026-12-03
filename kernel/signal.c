@@ -2368,7 +2368,13 @@ relock:
 		 */
 		if (unlikely(cgroup_task_frozen(current))) {
 			spin_unlock_irq(&sighand->siglock);
-			cgroup_leave_frozen(true);
+			/*
+			 * Don't drop the frozen counter if the cgroup is still
+			 * freezing, otherwise the cgroup can flip to the
+			 * unfrozen state spuriously and Android's task freezer
+			 * (used by the app zygote) sees a half-frozen cgroup.
+			 */
+			cgroup_leave_frozen(false);
 			goto relock;
 		}
 
