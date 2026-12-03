@@ -121,6 +121,28 @@ jobs:
       # Diagnostics: the runner cannot hand us raw step logs in this
       # environment.  CI does not commit anything back (that would race the
       # developer's branch); download the "build-logs" artifact instead.
+      # The runner's raw logs live in blob storage that is not reachable from
+      # every environment.  Re-emit the first errors as workflow-command
+      # annotations so they show up on the run and through the check-runs API.
+      - name: Annotate errors
+        if: failure()
+        run: |
+          set -uo pipefail
+          n=0
+          for f in check.log build.log; do
+            [ -f "$f" ] || continue
+            while IFS= read -r line; do
+              n=$((n+1))
+              [ "$n" -le 40 ] || break
+              msg=${line//'%'/'%25'}
+              msg=${msg//$'\r'/}
+              msg=${msg//$'\n'/' '}
+              msg=${msg//:/\&#58;}
+              msg=${msg//,/&#44;}
+              echo "::error file=${f}::${msg:0:900}"
+            done < <(grep -aE "error:|Error [0-9]|fatal error|No rule to make target|undefined reference|You should integrate|ERROR:" "$f" | tail -40)
+          done
+
       - name: Checksums
         run: |
           set -e
