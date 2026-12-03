@@ -119,40 +119,8 @@ jobs:
           retention-days: 14
 
       # Diagnostics: the runner cannot hand us raw step logs in this
-      # environment, so on failure mirror the tail of the logs into the branch.
-      # "[skip ci]" keeps this from looping.
-      - name: Publish failure logs
-        if: failure() && startsWith(github.ref, 'refs/heads/')
-        run: |
-          set -e
-          git config user.name  "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          mkdir -p ci-logs
-          {
-            echo "# CI failure logs"
-            echo
-            echo "## step outcome"
-            echo '```'
-            echo "check.log bytes: $(wc -c < check.log 2>/dev/null || echo 0)"
-            echo "build.log bytes: $(wc -c < build.log 2>/dev/null || echo 0)"
-            echo '```'
-            echo "## error context"
-            echo '```'
-            grep -n -B3 -A12 -E "error:|Error 1|fatal error|No rule to make target|undefined reference|You should integrate|!!" \
-                 build.log check.log 2>/dev/null | head -400 || true
-            echo '```'
-            for f in check.log build.log; do
-              [ -s "$f" ] || continue
-              echo "## $f"
-              echo '```'
-              tail -c 200000 "$f"
-              echo '```'
-            done
-          } > ci-logs/latest.md
-          git add -f ci-logs/latest.md
-          git commit -m "ci: failure logs [skip ci]" || true
-          git push origin "HEAD:${GITHUB_REF_NAME}" || true
-
+      # environment.  CI does not commit anything back (that would race the
+      # developer's branch); download the "build-logs" artifact instead.
       - name: Checksums
         run: |
           set -e
