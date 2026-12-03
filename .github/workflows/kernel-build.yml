@@ -95,13 +95,17 @@ jobs:
         env:
           QUICK: all
           LLVM_VER: ${{ inputs.clang_version || env.LLVM_VER }}
-        run: ./build.sh --quick all 2>&1 | tee check.log
+        run: |
+          set -o pipefail
+          ./build.sh --quick all 2>&1 | tee check.log
 
       - name: Build kernel and package AnyKernel3
         env:
           KEEP_GOING: '1'
           LLVM_VER: ${{ inputs.clang_version || env.LLVM_VER }}
-        run: ./build.sh 2>&1 | tee build.log
+        run: |
+          set -o pipefail
+          ./build.sh 2>&1 | tee build.log
 
       - name: Upload build logs
         if: always()
@@ -127,9 +131,14 @@ jobs:
           {
             echo "# CI failure logs"
             echo
+            echo "## step outcome"
+            echo '```'
+            echo "check.log bytes: $(wc -c < check.log 2>/dev/null || echo 0)"
+            echo "build.log bytes: $(wc -c < build.log 2>/dev/null || echo 0)"
+            echo '```'
             echo "## error context"
             echo '```'
-            grep -n -B3 -A12 -E "error:|Error 1|fatal error|No rule to make target|undefined reference|You should integrate" \
+            grep -n -B3 -A12 -E "error:|Error 1|fatal error|No rule to make target|undefined reference|You should integrate|!!" \
                  build.log check.log 2>/dev/null | head -400 || true
             echo '```'
             for f in check.log build.log; do

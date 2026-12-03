@@ -68,11 +68,14 @@ if [ -n "$ZIP" ]; then
   log "zip $ZIP"
   [ -s "$ZIP" ] || err "$ZIP missing or empty"
   if unzip -l "$ZIP" >/dev/null 2>&1; then
+    # read the entry list once; `unzip -l` pads long names onto the next line,
+    # so match the raw listing instead of grepping the formatted table
+    entries=$(unzip -Z1 "$ZIP")
     for f in META-INF/com/google/android/update-binary \
              META-INF/com/google/android/updater-script anykernel.sh tools/ak3-core.sh; do
-      unzip -l "$ZIP" | grep -q "$f" && ok "zip: $f" || err "zip: $f missing"
+      printf '%s\n' "$entries" | grep -qx "$f" && ok "zip: $f" || err "zip: $f missing"
     done
-    unzip -l "$ZIP" | grep -qE 'Image' && ok "zip: kernel image" || err "zip: kernel image missing"
+    printf '%s\n' "$entries" | grep -qE '^Image' && ok "zip: kernel image" || err "zip: kernel image missing"
   else
     err "$ZIP is not a readable zip"
   fi
