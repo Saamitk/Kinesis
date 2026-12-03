@@ -173,7 +173,10 @@ if [ "$QUICK" != "0" ]; then
   esac
 
   log "quick check: root stack + freezer fix objects"
-  make "${MAKEARGS[@]}" fs/susfs.o fs/nomount/nomount.o drivers/kernelsu/kernelsu.o
+  # NB: the driver has to be built through its directory; there is no rule for
+  # drivers/kernelsu/kernelsu.o (kernelsu-y is only expanded inside src/).
+  make "${MAKEARGS[@]}" fs/susfs.o fs/nomount/nomount.o
+  make "${MAKEARGS[@]}" drivers/kernelsu/
   make "${MAKEARGS[@]}" kernel/signal.o kernel/cgroup/freezer.o kernel/cgroup/cgroup.o
   log "quick check passed"
   exit 0
