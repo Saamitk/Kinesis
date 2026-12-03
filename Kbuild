@@ -33,17 +33,24 @@ targets += $(timeconst-file)
 
 quiet_cmd_gentimeconst = GEN     $@
 # bc is not guaranteed to be installed; scripts/timeconst.py implements the
-# same integer arithmetic as kernel/time/timeconst.bc and is used when bc is
-# missing (the generated header is byte-identical).
-TIMECONST_GEN := $(shell if command -v bc >/dev/null 2>&1; then \
-	echo "bc -q $<"; else echo "$(srctree)/scripts/timeconst.py"; fi)
-
+# same integer arithmetic as kernel/time/timeconst.bc and produces an
+# identical header.  ($< is only valid inside a rule, so the two generators
+# have to be spelled out separately.)
+ifeq ($(shell command -v bc >/dev/null 2>&1 && echo yes),yes)
 define cmd_gentimeconst
-	(echo $(CONFIG_HZ) | $(TIMECONST_GEN) ) > $@
+	(echo $(CONFIG_HZ) | bc -q $< ) > $@
 endef
 define filechk_gentimeconst
-	(echo $(CONFIG_HZ) | $(TIMECONST_GEN) )
+	(echo $(CONFIG_HZ) | bc -q $< )
 endef
+else
+define cmd_gentimeconst
+	(echo $(CONFIG_HZ) | $(srctree)/scripts/timeconst.py ) > $@
+endef
+define filechk_gentimeconst
+	(echo $(CONFIG_HZ) | $(srctree)/scripts/timeconst.py )
+endef
+endif
 
 $(obj)/$(timeconst-file): kernel/time/timeconst.bc FORCE
 	$(call filechk,gentimeconst)
